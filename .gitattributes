@@ -1,0 +1,16 @@
+# 默认按文本处理，仓库内统一 LF
+* text=auto eol=lf
+
+# Windows 脚本与安装器需要 CRLF
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.iss  text eol=crlf
+*.isl  text eol=crlf
+*.ps1  text eol=crlf
+
+# 二进制文件
+*.ico  binary
+*.png  binary
+*.jpg  binary
+*.exe  binary
+*.ico.b64 binary

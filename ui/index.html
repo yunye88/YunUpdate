@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>雲更新</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="app">
+
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">雲</div>
+      <div class="brand-text">
+        <strong>雲更新</strong>
+        <span>Yun Update</span>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-item active" data-view="discover">
+        <span class="ico">◈</span><span>发现开源软件</span>
+        <em id="badge-catalog">—</em>
+      </button>
+      <button class="nav-item" data-view="installed">
+        <span class="ico">▣</span><span>已安装</span>
+        <em id="badge-installed">—</em>
+      </button>
+      <button class="nav-item" data-view="updates">
+        <span class="ico">↑</span><span>检查更新</span>
+        <em id="badge-updates" class="hot">—</em>
+      </button>
+      <button class="nav-item" data-view="winget">
+        <span class="ico">⌘</span><span>常规应用</span>
+      </button>
+      <button class="nav-item" data-view="settings">
+        <span class="ico">⚙</span><span>设置</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="stat" id="foot-stat">正在加载…</div>
+      <div class="hint">数据来自 getfoss.space 与 GitHub Release</div>
+      <a class="hint" href="/showcase" style="display:inline-block;margin-top:6px;color:#35a0f5;text-decoration:none">查看设计系统 →</a>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="search-wrap">
+        <span class="search-ico">⌕</span>
+        <input id="search" type="text" placeholder="搜索软件名、描述或标签…" autocomplete="off">
+      </div>
+      <div class="top-actions">
+        <button class="btn ghost" id="btn-refresh" title="重新抓取开源目录">刷新目录</button>
+        <button class="btn primary" id="btn-check">检查全部更新</button>
+      </div>
+    </header>
+
+    <section id="view" class="view"></section>
+  </main>
+</div>
+
+<!-- 任务抽屉 -->
+<div id="taskbar" class="taskbar hidden">
+  <div class="taskbar-head">
+    <strong>任务</strong>
+    <button id="taskbar-close" class="x">×</button>
+  </div>
+  <div id="tasklist" class="tasklist"></div>
+</div>
+<button id="taskbar-toggle" class="taskbar-toggle hidden">任务 <em id="task-count">0</em></button>
+
+<!-- 详情弹窗 -->
+<div id="modal" class="modal hidden">
+  <div class="modal-card" id="modal-card"></div>
+</div>
+
+<div id="toasts" class="toasts"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>

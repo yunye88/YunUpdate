@@ -1,0 +1,27 @@
+# ---------- 构建产物 ----------
+build/
+dist/
+*.spec.bak
+
+# ---------- 运行时数据 ----------
+# 目录缓存、图标缓存、下载的安装包、日志都在这，不入库
+data/
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# ---------- 编辑器 / 系统 ----------
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- 其他 ----------
+*.log
