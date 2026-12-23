@@ -1,8 +1,8 @@
-; 雲更新 安装包脚本
+﻿; 雲更新 安装包脚本
 ; 编译：ISCC.exe installer.iss
 
 #define AppName "雲更新"
-#define AppVer "1.0.0"
+#define AppVer "1.0.1"
 #define AppExe "YunUpdate.exe"
 #define SrcDir "dist\YunUpdate"
 

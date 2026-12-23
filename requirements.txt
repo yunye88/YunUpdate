@@ -1,0 +1,8 @@
+# 运行时依赖（python -m app.main 需要）
+pywebview>=6.0
+requests>=2.31
+
+# 打包时另外还需要：
+#   pyinstaller>=6.0
+#   pillow>=10.0      （make_icon.py 生成图标用）
+# 安装包编译需要 Inno Setup 6

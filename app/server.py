@@ -431,6 +431,9 @@ class Handler(BaseHTTPRequestHandler):
     def _api_get(self, path, qs):
         if path == '/api/icon':
             return self._serve_icon(qs)
+        if path == '/api/self-update':
+            force = (qs.get('force') or [''])[0] in ('1', 'true', 'yes')
+            return self._json(self_update_info(force))
         if path == '/api/status':
             items, at = catalog_mod.load_catalog()
             data, matched = get_installed()
@@ -601,6 +604,15 @@ class Handler(BaseHTTPRequestHandler):
                                'task': run_async('winget', f'安装 {pid}',
                                                  _inst)})
 
+        if path == '/api/open-url':
+            """用系统默认浏览器打开链接（只放行 GitHub，避免被当成任意跳板）。"""
+            u = (body.get('url') or '').strip()
+            if not (u.startswith('https://github.com/') or u.startswith('http://github.com/')):
+                return self._err('只允许打开 GitHub 链接')
+            import webbrowser
+            webbrowser.open(u)
+            return self._json({'ok': True})
+
         if path == '/api/open':
             """在资源管理器里定位下载好的安装包。"""
             target = body.get('path') or ''
@@ -615,6 +627,47 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({'ok': True})
 
         return self._err('未知接口 ' + path, 404)
+
+
+# ---------- 自身更新 ----------
+_SELF_CACHE = {'at': 0, 'info': None}
+SELF_TTL = 3600
+
+
+def self_update_info(force=False):
+    """查自己的 GitHub Release，和当前版本比对。"""
+    now = time.time()
+    cached = _SELF_CACHE['info']
+    if cached and not force and now - _SELF_CACHE['at'] < SELF_TTL:
+        return cached
+
+    info = {
+        'current': config.VERSION,
+        'latest': '',
+        'has_update': False,
+        'url': 'https://github.com/%s/releases/latest' % config.REPO,
+        'setup': '',
+        'checked': int(now),
+        'error': '',
+    }
+    try:
+        rel = github.latest_release(config.REPO, force=force)
+        latest = (rel.get('tag') or '').lstrip('vV')
+        info['latest'] = latest
+        if rel.get('html_url'):
+            info['url'] = rel['html_url']
+        if latest and github.is_newer(latest, config.VERSION):
+            info['has_update'] = True
+        for a in rel.get('assets') or []:
+            if (a.get('name') or '').lower().endswith('.exe'):
+                info['setup'] = a.get('url') or ''
+                break
+    except Exception as e:
+        info['error'] = '%s: %s' % (type(e).__name__, e)
+
+    _SELF_CACHE['at'] = now
+    _SELF_CACHE['info'] = info
+    return info
 
 
 def prewarm_icons(delay=8, workers=6, limit=0):

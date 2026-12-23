@@ -19,6 +19,7 @@
 1. **发现开源软件** —— 内置 254 款 Windows 开源软件的目录（来自 [GetFoss](https://getfoss.space)），带 GitHub 星数、许可证、语言、版本，可直接搜。
 2. **检查更新** —— 扫描你电脑上已安装的程序，自动与目录里的 GitHub 仓库匹配，再拉取最新 Release 做版本比对，告诉你哪些该升级。
 3. **装 / 卸** —— 下载安装包（走镜像加速 + SHA256 校验），调静默参数直接装；也能走 winget / [UniGetUI](https://github.com/Devolutions/UniGetUI) 通道管理普通应用。
+4. **管自己** —— 它也会检查自己有没有新版，在设置页给出提示和一键下载入口。
 
 底层是 Python 标准库 `http.server` + `pywebview`（复用系统 Edge WebView2），不依赖 Electron，所以安装包只有 12 MB。
 
@@ -32,7 +33,31 @@
 
 ![检查更新](screenshots/update.png)
 
-## 下载安装
+**设置** —— 静默安装开关、目录刷新，以及软件自身的版本更新检查
+
+![设置](screenshots/settings.png)
+
+## 安装
+
+三种方式，挑一种。**不想折腾的直接选方式一。**
+
+### 方式一：一键安装（推荐）
+
+1. 点右上角绿色 `Code` → `Download ZIP`，解压到任意目录（或者 `git clone` 这个仓库）
+2. 双击文件夹里的 **`一键安装.bat`**
+3. 等它自己跑完，会自动打开软件
+
+它做这些事，全程不需要你点「下一步」：
+
+- 读你机器上已装的版本（没装过就当 0）
+- 问 GitHub 要最新版本号，比一下，已经是最新就直接退出
+- 下载安装包；直连 GitHub 卡住会自动换 `gh-proxy` 镜像
+- 有 SHA256 就校验一遍，防半截文件
+- 静默安装（`/VERYSILENT`），装完检查主程序确实在，再启动
+
+> 只用到 Windows 自带的 PowerShell，不用预装任何东西。
+
+### 方式二：直接下安装包
 
 到 [Releases](../../releases) 下载最新的 `YunUpdate-x.x.x-setup.exe`，双击即可。
 
@@ -41,7 +66,11 @@
 - 卸载走「设置 → 应用」或开始菜单里的卸载项，会连带清理缓存
 - 目录缓存、图标缓存都在安装目录的 `data\` 下，随时可备份或整个挪走
 
-## 从源码运行
+### 方式三：不安装，直接跑源码
+
+双击 **`从源码运行.bat`**。没有 Python 的话脚本会用 winget 装一个，然后装依赖、启动。第一次大概 2–3 分钟，之后就是秒开。
+
+## 从源码运行（手动）
 
 需要 Python 3.10+（开发环境用的是 3.13）。
 
@@ -101,10 +130,15 @@ YunUpdate/
 │  ├─ style.css
 │  └─ showcase.html     苹果风格设计系统演示页（/showcase）
 ├─ assets/app.ico       应用图标（快捷方式、窗口、安装器共用）
+├─ 一键安装.bat          傻瓜安装入口（调 install.ps1）
+├─ install.ps1          查最新版 → 下载 → 校验 → 静默安装 → 启动
+├─ 从源码运行.bat        没有 Python 也能跑：自动装 Python 和依赖
+├─ requirements.txt     运行依赖（打包还要 pyinstaller + pillow）
 ├─ run.py               PyInstaller 打包入口
 ├─ YunUpdate.spec       打包配置
 ├─ version_info.txt     exe 版本信息
 ├─ installer.iss        Inno Setup 安装包脚本
+├─ installer-lang/      简体中文安装向导语言包
 ├─ make_icon.py         用 Pillow 画多尺寸图标
 └─ check_contrast.py    设计系统页面的对比度校验
 ```

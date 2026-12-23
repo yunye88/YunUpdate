@@ -2,8 +2,11 @@
    无框架，一个状态对象 + 几个渲染函数。
    所有耗时操作都返回 task id，靠轮询 /api/tasks 拿进度。 */
 
+const VIEWS = ['discover', 'installed', 'updates', 'winget', 'settings'];
+const _qv = new URLSearchParams(location.search).get('view') || '';
+
 const S = {
-  view: 'discover',
+  view: VIEWS.includes(_qv) ? _qv : 'discover',
   q: '',
   catalog: [],
   catalogTotal: 0,
@@ -82,6 +85,7 @@ document.querySelectorAll('.nav-item').forEach((b) => {
       x.classList.toggle('active', x === b));
     el('search').value = '';
     S.q = '';
+    try { history.replaceState(null, '', '?view=' + S.view); } catch (e) {}
     render();
   });
 });
@@ -677,8 +681,19 @@ function renderSettings() {
 
     <div class="setting">
       <div class="si">
+        <h4>软件更新</h4>
+        <p id="self-up-text">当前版本 v${window.__APP_VERSION__ || '…'}，检查一下有没有新版。</p>
+      </div>
+      <div style="display:flex;gap:8px;flex:0 0 auto">
+        <button class="btn ghost tiny" id="set-selfcheck">检查更新</button>
+        <button class="btn primary tiny" id="set-selfdl" style="display:none">下载新版</button>
+      </div>
+    </div>
+
+    <div class="setting">
+      <div class="si">
         <h4>关于</h4>
-        <p>雲更新 v${window.__APP_VERSION__ || '1.0.0'} · 目录来自 getfoss.space，
+        <p>雲更新 v${window.__APP_VERSION__ || '…'} · 目录来自 getfoss.space，
         安装包来自各项目 GitHub Release，执行通道可复用 UniGetUI。
         本软件不托管任何安装包，也不上传你的任何数据。</p>
       </div>
@@ -698,6 +713,54 @@ function renderSettings() {
   el('set-open').onclick = async () => {
     try { await api('/api/open', {}); } catch (e) { toast(e.message, 'error'); }
   };
+
+  el('set-selfcheck').onclick = async () => {
+    const b = el('set-selfcheck');
+    const label = b.textContent;
+    b.disabled = true;
+    b.textContent = '检查中…';
+    try {
+      paintSelfUpdate(await api('/api/self-update?force=1'));
+    } catch (e) {
+      el('self-up-text').textContent = '检查失败：' + e.message;
+    } finally {
+      b.disabled = false;
+      b.textContent = label;
+    }
+  };
+  el('set-selfdl').onclick = async () => {
+    const u = (S.selfUpdate && S.selfUpdate.url) || '';
+    if (!u) return;
+    try {
+      await api('/api/open-url', { url: u });
+      toast('已在浏览器打开下载页', 'ok');
+    } catch (e) { toast(e.message, 'error'); }
+  };
+}
+
+/* ---------- 自身更新 ---------- */
+
+function paintSelfUpdate(j) {
+  if (!j) return;
+  S.selfUpdate = j;
+  const txt = el('self-up-text');
+  const dl = el('set-selfdl');
+  const badge = el('badge-self');
+  if (j.has_update && badge) badge.style.display = '';
+
+  if (!txt) return;
+  if (j.error) {
+    txt.textContent = '检查失败（' + j.error + '），网络不通时可以手动去 GitHub Releases 看。';
+    if (dl) dl.style.display = '';
+    return;
+  }
+  if (j.has_update) {
+    txt.innerHTML = `发现新版本 <b style="color:#35a0f5">v${esc(j.latest)}</b>，当前 v${esc(j.current)}。`;
+    if (dl) dl.style.display = '';
+  } else {
+    txt.textContent = `已是最新版本 v${esc(j.current)}。`;
+    if (dl) dl.style.display = 'none';
+  }
 }
 
 /* ---------- 启动 ---------- */
@@ -712,10 +775,12 @@ async function loadStatus() {
       `开源目录 <b>${j.catalog.count}</b> 款<br>` +
       `已装程序 <b>${j.installed}</b> 个（开源 <b>${j.open_source}</b>）<br>` +
       `UniGetUI 通道 <b>${j.unigetui ? '可用' : '未检测到'}</b>`;
+    const bu = el('badge-updates');
     if (S.updates) {
-      el('badge-updates').textContent = S.updates.upgradable || 0;
+      bu.textContent = S.updates.upgradable || 0;
+      bu.style.display = '';
     } else {
-      el('badge-updates').textContent = '—';
+      bu.style.display = 'none';
     }
   } catch (e) {
     el('foot-stat').textContent = '后端未就绪';
@@ -723,6 +788,13 @@ async function loadStatus() {
 }
 
 (async function boot() {
+  await loadStatus();
   render();
-  loadStatus();
+  // 延迟几秒静默查一次自身更新，有新版就在侧栏「设置」上点个「新」
+  setTimeout(async () => {
+    try {
+      const j = await api('/api/self-update');
+      if (j && j.has_update) paintSelfUpdate(j);
+    } catch (e) {}
+  }, 5000);
 })();
