@@ -489,8 +489,63 @@ el('modal').addEventListener('click', (e) => {
   if (e.target === el('modal')) closeModal();
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeModal();
+  if (e.key !== 'Escape') return;
+  if (!el('pwd').classList.contains('hidden')) { closePwd(); return; }
+  closeModal();
 });
+
+/* ---------- 隐藏入口：连点品牌图标 5 次 → 密码 → 设计系统 ---------- */
+/* 只是把开发者入口藏起来，不是安全边界；密码在本地明文比对。 */
+
+const SHOWCASE_PW = '123456';
+
+function openPwd() {
+  el('pwd').classList.remove('hidden');
+  el('pwd-err').hidden = true;
+  const i = el('pwd-input');
+  i.value = '';
+  setTimeout(() => i.focus(), 30);
+}
+
+function closePwd() {
+  el('pwd').classList.add('hidden');
+}
+
+function submitPwd() {
+  if (el('pwd-input').value.trim() === SHOWCASE_PW) {
+    closePwd();
+    location.href = '/showcase';
+    return;
+  }
+  el('pwd-err').hidden = false;
+  el('pwd-input').value = '';
+  el('pwd-input').focus();
+}
+
+function bindSecretEntry() {
+  const mark = document.querySelector('.brand-mark');
+  if (!mark) return;
+  let hits = 0;
+  let timer = 0;
+  mark.addEventListener('click', () => {
+    hits += 1;
+    clearTimeout(timer);
+    timer = setTimeout(() => { hits = 0; }, 900);
+    if (hits >= 5) {
+      hits = 0;
+      clearTimeout(timer);
+      openPwd();
+    }
+  });
+  el('pwd-cancel').onclick = closePwd;
+  el('pwd-ok').onclick = submitPwd;
+  el('pwd').addEventListener('click', (e) => {
+    if (e.target === el('pwd')) closePwd();
+  });
+  el('pwd-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') submitPwd();
+  });
+}
 
 /* ---------- 已安装 ---------- */
 
@@ -1129,6 +1184,7 @@ function bindAuthorLink() {
 
 (async function boot() {
   bindAuthorLink();
+  bindSecretEntry();
   await loadStatus();
   render();
   // 延迟几秒静默查一次自身更新，有新版就在侧栏「设置」上点个「新」

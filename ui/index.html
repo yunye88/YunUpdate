@@ -27,7 +27,7 @@
       </div>
     </div>
     <div class="brand-meta">
-      <span id="brand-ver">v2.0.3</span>
+      <span id="brand-ver">v2.0.4</span>
       <span class="sep" aria-hidden="true">·</span>
       <a class="author-link" href="https://github.com/yunye88"
          data-url="https://github.com/yunye88"
@@ -70,7 +70,6 @@
     <div class="sidebar-foot">
       <div class="stat" id="foot-stat">正在加载…</div>
       <div class="hint">数据来自 getfoss.space 与 GitHub Release</div>
-      <a class="hint" href="/showcase" style="display:inline-block;margin-top:6px;color:#35a0f5;text-decoration:none">查看设计系统 →</a>
     </div>
   </aside>
 
@@ -108,6 +107,21 @@
 </div>
 
 <div id="toasts" class="toasts"></div>
+
+<!-- 设计系统入口（连点品牌图标 5 次） -->
+<div id="pwd" class="modal hidden" role="dialog" aria-modal="true" aria-label="进入设计系统">
+  <div class="modal-card pwd-card">
+    <h3>设计系统</h3>
+    <p>输入密码，在当前窗口打开 UI Showcase。</p>
+    <input id="pwd-input" type="password" autocomplete="off" placeholder="密码"
+           aria-label="密码">
+    <div class="pwd-err" id="pwd-err" hidden>密码不对</div>
+    <div class="pwd-actions">
+      <button class="btn ghost" id="pwd-cancel">取消</button>
+      <button class="btn primary" id="pwd-ok">打开</button>
+    </div>
+  </div>
+</div>
 
 <script src="/app.js"></script>
 </body>
