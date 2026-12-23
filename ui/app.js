@@ -152,6 +152,81 @@ function setBadge(id, n) {
   else { b.style.display = 'none'; }
 }
 
+/* ---------- 忽略某个版本 ---------- */
+
+async function ignoreVersion(kind, key, version, label) {
+  try {
+    await api('/api/ignore', { kind, id: key, version });
+    if (kind === 'winget') {
+      const d = wingetState();
+      d.items = d.items.filter((x) => x.id !== key);
+      d.ignored = (d.ignored || 0) + 1;
+      setBadge('badge-winget', d.items.length);
+      drawWinget();
+    } else if (S.drivers) {
+      S.drivers.items = (S.drivers.items || []).filter((x) => x.id !== key);
+      S.drivers.ignored = (S.drivers.ignored || 0) + 1;
+      setBadge('badge-drivers', S.drivers.items.length);
+      drawDrivers();
+    }
+    const who = label ? '「' + label + '」' : '';
+    toast('已忽略' + who + (version ? ' ' + version : '') + '，出新版本时会再提示', 'ok');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function syncIgnoreBtn(kind) {
+  const b = el(kind === 'winget' ? 'wg-ig-btn' : 'drv-ig-btn');
+  if (!b) return;
+  const n = kind === 'winget'
+    ? ((S.winget && S.winget.ignored) || 0)
+    : ((S.drivers && S.drivers.ignored) || 0);
+  b.textContent = n ? '已忽略 ' + n + ' 项' : '忽略设置';
+}
+
+async function toggleIgnoredBox(kind) {
+  const box = el(kind === 'winget' ? 'wg-ig-box' : 'drv-ig-box');
+  if (!box) return;
+  if (box.style.display === 'block') { box.style.display = 'none'; return; }
+
+  try {
+    const j = await api('/api/ignore/list', {});
+    const map = j[kind] || {};
+    const keys = Object.keys(map);
+
+    if (!keys.length) {
+      box.innerHTML = '<div class="empty" style="margin-bottom:12px">还没有忽略任何条目。'
+        + '点列表里的「忽略」可以把某个版本移出列表。</div>';
+      box.style.display = 'block';
+      return;
+    }
+
+    box.innerHTML = '<div style="margin:0 0 12px;padding:10px 14px;background:var(--panel);border-radius:8px">'
+      + '<div class="sub" style="margin-bottom:8px">已忽略的版本（上游出新版本会自动放回列表）</div>'
+      + '<div class="rows">' + keys.map((k) => `
+        <div class="row" style="background:transparent;border:none;padding:6px 0">
+          <div class="row-main">
+            <h4 style="font-size:13px">${esc(k)}</h4>
+            <div class="sub">忽略版本 ${esc(map[k] || '—')}</div>
+          </div>
+          <button class="btn ghost tiny" data-unig="${esc(k)}">恢复</button>
+        </div>`).join('') + '</div></div>';
+    box.style.display = 'block';
+
+    box.querySelectorAll('[data-unig]').forEach((b) => {
+      b.onclick = async () => {
+        try {
+          await api('/api/ignore/remove', { kind, id: b.dataset.unig });
+          toast('已恢复，重新检查后会回到列表', 'ok');
+          box.style.display = 'none';
+          box.innerHTML = '';
+          if (kind === 'winget') { S.winget = null; renderWinget(); }
+          else { S.drivers = null; renderDrivers(); }
+        } catch (e) { toast(e.message, 'error'); }
+      };
+    });
+  } catch (e) { toast(e.message, 'error'); }
+}
+
 async function pollTasks() {
   try {
     const j = await api('/api/tasks');
@@ -160,10 +235,17 @@ async function pollTasks() {
     list.forEach((t) => { S.tasks[t.id] = t; });
     renderTasks();
 
-    for (const t of list) {
-      if (t.status !== 'running' && !S.seenDone.has(t.id)) {
-        S.seenDone.add(t.id);
-        onTaskFinished(t);
+    if (!S.tasksReady) {
+      // 页面刚打开：历史里已完成的任务只记为已知，不重放，
+      // 否则上一次扫描的旧结果会把刚拿到的新数据覆盖掉。
+      list.forEach((t) => { if (t.status !== 'running') S.seenDone.add(t.id); });
+      S.tasksReady = true;
+    } else {
+      for (const t of list) {
+        if (t.status !== 'running' && !S.seenDone.has(t.id)) {
+          S.seenDone.add(t.id);
+          onTaskFinished(t);
+        }
       }
     }
     refreshToggle();
@@ -206,7 +288,8 @@ function onTaskFinished(t) {
     if (S.view === 'discover') renderDiscover();
   } else if (t.kind === 'winget' || t.kind === 'wscan') {
     const r = t.result || {};
-    S.winget = { tab: 'upgradable', items: r.items || [], loaded: true, scanning: false };
+    S.winget = { tab: 'upgradable', items: r.items || [], loaded: true,
+                 scanning: false, ignored: r.ignored || 0 };
     setBadge('badge-winget', (r.items || []).length);
     if (S.view === 'winget') renderWinget();
   } else if (t.kind === 'wdo') {
@@ -220,6 +303,7 @@ function onTaskFinished(t) {
       checked: r.checked || Math.floor(Date.now() / 1000),
       scanning: false,
       error: r.error || '',
+      ignored: r.ignored || 0,
     };
     setBadge('badge-drivers', (r.items || []).length);
     if (S.view === 'drivers') renderDrivers();
@@ -602,25 +686,29 @@ function renderWinget() {
       <button class="btn ghost tiny" id="wg-all">全部升级</button>
       <input id="wg-q" placeholder="搜索并安装任意应用，例如 7zip" style="flex:1;max-width:340px;padding:8px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:inherit;outline:none">
       <button class="btn ghost tiny" id="wg-go">搜索</button>
+      <button class="btn ghost tiny" id="wg-ig-btn" style="margin-left:auto">忽略设置</button>
     </div>
 
+    <div id="wg-ig-box" style="display:none"></div>
     <div id="wg-body"></div>`;
 
   el('wg-scan').onclick = () => wingetScan(true);
   el('wg-all').onclick = wingetUpgradeAll;
   el('wg-go').onclick = wingetSearch;
+  el('wg-ig-btn').onclick = () => toggleIgnoredBox('winget');
   el('wg-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') wingetSearch(); });
 
   drawWinget();
   if (!d.loaded) {
     d.loaded = true;
     // 先把上次扫描的落盘结果点亮，再在后台重新查一遍
-    api('/api/winget/cached').then((j) => {
+    api('/api/winget/cached', {}).then((j) => {
       if (!S.winget) return;
       const items = j.items || [];
       if (!items.length) return;
       S.winget.items = items;
       S.winget.tab = 'upgradable';
+      S.winget.ignored = j.ignored || 0;
       setBadge('badge-winget', items.length);
       if (S.view === 'winget') drawWinget();
     }).catch(() => {});
@@ -631,6 +719,7 @@ function renderWinget() {
 function drawWinget() {
   const body = el('wg-body');
   if (!body) return;
+  syncIgnoreBtn('winget');
   const d = wingetState();
 
   if (d.scanning && !d.items.length) {
@@ -659,6 +748,7 @@ function drawWinget() {
         <h4>${esc(x.name)}</h4>
         <div class="sub">${esc(x.id)} · ${esc(x.current)} → <b style="color:#35a0f5">${esc(x.available)}</b></div>
       </div>
+      <button class="btn ghost tiny" data-wg-ig="${esc(x.id)}" data-ver="${esc(x.available)}" data-name="${esc(x.name)}">忽略</button>
       <button class="btn primary tiny" data-wg-up="${esc(x.id)}">升级</button>
     </div>`;
   }).join('') + '</div>';
@@ -666,6 +756,10 @@ function drawWinget() {
   body.querySelectorAll('[data-wg-up]').forEach((b) => {
     b.onclick = () => wingetUpgrade([b.dataset.wgUp]);
   });
+  body.querySelectorAll('[data-wg-ig]').forEach((b) => {
+    b.onclick = () => ignoreVersion('winget', b.dataset.wgIg, b.dataset.ver, b.dataset.name);
+  });
+  syncIgnoreBtn('winget');
   body.querySelectorAll('[data-wg-inst]').forEach((b) => {
     b.onclick = () => wingetInstall(b.dataset.wgInst);
   });
@@ -749,28 +843,33 @@ function renderDrivers() {
       <button class="btn primary tiny" id="drv-scan">检查驱动更新</button>
       <button class="btn ghost tiny" id="drv-all">全部安装</button>
       <span class="sub" style="align-self:center">上次检查：${esc(when)}</span>
+      <button class="btn ghost tiny" id="drv-ig-btn" style="margin-left:auto">忽略设置</button>
     </div>
 
     <div class="empty" style="padding:10px 14px;background:var(--panel);border-radius:8px;margin-bottom:12px;text-align:left">
       装驱动要管理员权限，点「安装」会弹 UAC。装完可能要重启才生效。首次查询约 30 秒。
     </div>
 
+    <div id="drv-ig-box" style="display:none"></div>
     <div id="drv-body"></div>
     <div id="drv-log"></div>`;
 
   el('drv-scan').onclick = driverScan;
   el('drv-all').onclick = driverInstallAll;
+  el('drv-ig-btn').onclick = () => toggleIgnoredBox('drivers');
   drawDrivers();
 
   // 没查过就先读后端缓存（只读，不触发新的 Windows 更新查询）
   if (!d.loaded) {
     d.loaded = true;
-    api('/api/drivers').then((j) => {
+    api('/api/drivers', {}).then((j) => {
       if (!S.drivers || S.drivers.scanning) return;
       if (!(j.items || []).length && !j.checked) return;
-      S.drivers = { items: j.items || [], checked: j.checked || 0, loaded: true, scanning: false };
+      S.drivers = { items: j.items || [], checked: j.checked || 0, loaded: true,
+                    scanning: false, ignored: j.ignored || 0 };
       setBadge('badge-drivers', (j.items || []).length);
-      if (S.view === 'drivers') drawDrivers();
+      // 整页重画：「上次检查」那句也要跟着更新，只重画列表会让它停在旧文案
+      if (S.view === 'drivers') renderDrivers();
     }).catch(() => {});
   }
 }
@@ -778,6 +877,7 @@ function renderDrivers() {
 function drawDrivers() {
   const body = el('drv-body');
   if (!body) return;
+  syncIgnoreBtn('drivers');
   const d = S.drivers || {};
 
   if (d.scanning) {
@@ -795,11 +895,15 @@ function drawDrivers() {
         <h4>${esc(x.title)}</h4>
         <div class="sub">${esc(x.klass || '')} · ${esc(x.vendor || '')} · ${esc(x.date || '')}${x.size ? ' · ' + fmtSize(x.size) : ''}</div>
       </div>
+      <button class="btn ghost tiny" data-drv-ig="${esc(x.id)}" data-ver="${esc(x.title)}">忽略</button>
       <button class="btn primary tiny" data-drv="${esc(x.id)}">安装</button>
     </div>`).join('') + '</div>';
 
   body.querySelectorAll('[data-drv]').forEach((b) => {
     b.onclick = () => driverInstall([b.dataset.drv]);
+  });
+  body.querySelectorAll('[data-drv-ig]').forEach((b) => {
+    b.onclick = () => ignoreVersion('drivers', b.dataset.drvIg, b.dataset.ver, b.dataset.ver);
   });
 }
 
@@ -842,7 +946,7 @@ function startDriverLog() {
   if (_drvLogTimer) clearInterval(_drvLogTimer);
   _drvLogTimer = setInterval(async () => {
     try {
-      const j = await api('/api/drivers/log');
+      const j = await api('/api/drivers/log', {});
       const pre = el('drv-log-pre');
       if (pre) pre.textContent = j.log || '（等待管理员窗口…）';
       const log = j.log || '';

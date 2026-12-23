@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import catalog as catalog_mod
-from . import config, drivers, github, installed as installed_mod, updater, winget
+from . import config, drivers, github, ignore, installed as installed_mod, updater, winget
 
 TASKS = {}
 _TASK_LOCK = threading.Lock()
@@ -585,9 +585,14 @@ class Handler(BaseHTTPRequestHandler):
             fp = os.path.join(config.DATA, 'winget-upgradable.json')
             try:
                 with open(fp, 'r', encoding='utf-8') as f:
-                    return self._json(dict(json.load(f), ok=True))
+                    saved = json.load(f)
             except Exception:
-                return self._json({'ok': True, 'items': [], 'checked': 0})
+                saved = {'items': [], 'checked': 0}
+            shown, hidden = ignore.split('winget', saved.get('items') or [],
+                                         lambda x: x.get('available'))
+            return self._json({'ok': True, 'items': shown,
+                               'checked': saved.get('checked') or 0,
+                               'ignored': hidden})
 
         if path == '/api/winget/upgradable':
             def _up(tid):
@@ -605,7 +610,12 @@ class Handler(BaseHTTPRequestHandler):
                                       f, ensure_ascii=False)
                     except Exception:
                         pass
-                return {'code': code, 'count': len(items), 'items': items}
+                shown, hidden = ignore.split('winget', items,
+                                             lambda x: x.get('available'))
+                if hidden:
+                    task_log(tid, '按「忽略」设置隐藏了 %d 条' % hidden)
+                return {'code': code, 'count': len(shown), 'items': shown,
+                        'ignored': hidden}
             return self._json({'ok': True,
                                'task': run_async('wscan', '检查常规应用更新', _up)})
 
@@ -688,7 +698,12 @@ class Handler(BaseHTTPRequestHandler):
         # ---------- 驱动更新：走 Windows Update（需要管理员才能装） ----------
 
         if path == '/api/drivers':
-            return self._json(dict(drivers.cached(), ok=True))
+            d = dict(drivers.cached(), ok=True)
+            shown, hidden = ignore.split('drivers', d.get('items') or [],
+                                         lambda x: x.get('title'))
+            d['items'] = shown
+            d['ignored'] = hidden
+            return self._json(d)
 
         if path == '/api/drivers/check':
             force = bool(body.get('force', True))
@@ -700,9 +715,38 @@ class Handler(BaseHTTPRequestHandler):
                     task_log(tid, '找到 %d 个驱动更新' % len(data.get('items') or []))
                 else:
                     task_log(tid, '查询失败：' + (data.get('error') or '未知原因'))
+                shown, hidden = ignore.split('drivers', data.get('items') or [],
+                                             lambda x: x.get('title'))
+                if hidden:
+                    task_log(tid, '按「忽略」设置隐藏了 %d 条' % hidden)
+                data = dict(data)
+                data['items'] = shown
+                data['ignored'] = hidden
                 return data
             return self._json({'ok': True,
                                'task': run_async('drvscan', '检查驱动更新', _drv)})
+
+        # ---------- 忽略某个版本（本地记录，不联网） ----------
+
+        if path == '/api/ignore':
+            kind = (body.get('kind') or '').strip()
+            key = (body.get('id') or '').strip()
+            ver = (body.get('version') or '').strip()
+            if kind not in ignore.KINDS or not key:
+                return self._err('参数不对')
+            ignore.add(kind, key, ver)
+            return self._json({'ok': True})
+
+        if path == '/api/ignore/remove':
+            kind = (body.get('kind') or '').strip()
+            key = (body.get('id') or '').strip()
+            if kind not in ignore.KINDS or not key:
+                return self._err('参数不对')
+            ignore.remove(kind, key)
+            return self._json({'ok': True})
+
+        if path == '/api/ignore/list':
+            return self._json(dict(ignore.snapshot(), ok=True))
 
         if path == '/api/drivers/install':
             ids = body.get('ids') or []
