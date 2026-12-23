@@ -1,12 +1,15 @@
 # 默认按文本处理，仓库内统一 LF
 * text=auto eol=lf
 
-# Windows 脚本与安装器需要 CRLF
-*.bat  text eol=crlf
-*.cmd  text eol=crlf
-*.iss  text eol=crlf
-*.isl  text eol=crlf
-*.ps1  text eol=crlf
+# Windows 脚本要原样存储：
+# cmd 解析带中文的 .bat 时，若行尾是裸 LF 会报 "The syntax of the command is incorrect"，
+# 而 GitHub 的 Source code (zip) 下载不经过 git 的 eol 转换，所以仓库里必须存真正的 CRLF。
+# .ps1 需要保留 UTF-8 BOM（Windows PowerShell 5.1 靠它正确读中文），同理不交给 git 改写。
+*.bat  binary
+*.cmd  binary
+*.ps1  binary
+*.iss  binary
+*.isl  binary
 
 # 二进制文件
 *.ico  binary

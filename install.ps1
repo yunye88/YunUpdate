@@ -33,8 +33,8 @@ Write-Host ""
 $installed = $null
 if (Test-Path $AppExe) {
     try { $installed = (Get-Item $AppExe).VersionInfo.ProductVersion } catch {}
-    if ($installed) { SayWarn ("检测到已安装 v" + $installed + "，将覆盖升级") }
-    else { SayWarn '检测到已安装，将覆盖升级' }
+    if ($installed) { SayStep ("检测到已安装 v" + $installed) }
+    else { SayStep '检测到已安装（版本未知）' }
 }
 
 # ── 2. 查询最新版本 ────────────────────────────────
@@ -67,6 +67,20 @@ if (-not $asset) {
     return 1
 }
 
+# ── 2.5 已经是最新就别重复下载 ──────────────────
+if ($installed) {
+    $cur = $null; $new = $null
+    try { $cur = [version](($installed -split '-')[0]) } catch {}
+    try { $new = [version](($latest -split '-')[0]) } catch {}
+    if ($cur -and $new -and $cur -ge $new) {
+        SayOk ('你的 v' + $installed + ' 已经是最新，不需要重新安装。')
+        SayStep '正在为你打开…'
+        Start-Process $AppExe
+        Write-Host ''
+        return 0
+    }
+}
+
 # ── 3. 下载 ────────────────────────────────────────
 $sizeMb = [math]::Round($asset.size / 1MB, 1)
 SayStep ("正在下载 " + $asset.name + "（" + $sizeMb + " MB）…")
@@ -94,12 +108,34 @@ if (-not $ok) {
 SayOk ("下载完成（" + [math]::Round((Get-Item $tmp).Length / 1MB, 1) + " MB）")
 
 # ── 4. 校验（有摘要就比一下） ───────────────────────
+$actual = $null
 if ($asset.digest) {
+    SayStep '正在校验文件完整性…'
     try {
-        $actual = (Get-FileHash $tmp -Algorithm SHA256).Hash.ToLower()
-        if ($actual -eq $asset.digest.ToLower()) { SayOk 'SHA256 校验通过' }
-        else { SayWarn 'SHA256 与官方摘要不一致，继续安装但请留意' }
-    } catch {}
+        # 用 .NET 直接算，避开 Get-FileHash 在某些环境的模块加载问题
+        $sha = [Security.Cryptography.SHA256]::Create()
+        $fs  = [IO.File]::OpenRead($tmp)
+        try { $actual = ([BitConverter]::ToString($sha.ComputeHash($fs)) -replace '-', '').ToLower() }
+        finally { $fs.Dispose(); $sha.Dispose() }
+    }
+    catch { SayWarn ('算不出 SHA256：' + $_.Exception.Message) }
+    if ($actual) {
+        # GitHub 返回的是 "sha256:<64位>",把前缀剥掉再比
+        $expect = ($asset.digest -replace '^sha256:', '').Trim().ToLower()
+        if ($actual -eq $expect) {
+            SayOk 'SHA256 校验通过'
+        } else {
+            SayErr 'SHA256 和官方摘要对不上，文件可能在传输中被改过，已停止安装。'
+            Say    ('      实际 ' + $actual)
+            Say    ('      官方 ' + $expect)
+            Say    '可以手动去 Releases 页面下载安装包：'
+            Write-Host '      https://github.com/yunye88/YunUpdate/releases/latest' -ForegroundColor Cyan
+            Write-Host ''
+            return 1
+        }
+    }
+} else {
+    SayWarn '这个版本没给校验摘要，跳过完整性校验'
 }
 
 # ── 5. 静默安装 ────────────────────────────────────

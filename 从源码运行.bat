@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul 2>&1
-cd /d "%~dp0"
+cd /d "%~dp0."
 title 雲更新 · 源码模式
 
 echo.
