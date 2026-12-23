@@ -971,7 +971,9 @@ function renderSettings() {
         <p>开启后安装包带静默参数运行（Inno /S、NSIS /S、MSI /qn），不弹安装向导。
         关闭则走交互界面，适合需要选安装路径的软件。</p>
       </div>
-      <button class="switch ${S.silent ? 'on' : ''}" id="sw-silent"></button>
+      <button class="switch ${S.silent ? 'on' : ''}" id="sw-silent"
+              role="switch" aria-checked="${S.silent ? 'true' : 'false'}"
+              aria-label="静默安装"></button>
     </div>
 
     <div class="setting">
@@ -1021,6 +1023,7 @@ function renderSettings() {
   el('sw-silent').onclick = () => {
     S.silent = !S.silent;
     el('sw-silent').classList.toggle('on', S.silent);
+    el('sw-silent').setAttribute('aria-checked', S.silent ? 'true' : 'false');
     toast('静默安装：' + (S.silent ? '开启' : '关闭'));
   };
   el('set-refresh').onclick = () => el('btn-refresh').click();
@@ -1108,7 +1111,24 @@ async function loadStatus() {
   }
 }
 
+/* 作者署名：交给系统默认浏览器打开，避免 WebView 自己跳走回不来 */
+function bindAuthorLink() {
+  document.querySelectorAll('.author-link').forEach(a => {
+    a.addEventListener('click', async (e) => {
+      e.preventDefault();
+      const u = a.dataset.url;
+      if (!u) return;
+      try {
+        await api('/api/open-url', { url: u });
+      } catch (err) {
+        toast('打开链接失败：' + err.message, 'error');
+      }
+    });
+  });
+}
+
 (async function boot() {
+  bindAuthorLink();
   await loadStatus();
   render();
   // 延迟几秒静默查一次自身更新，有新版就在侧栏「设置」上点个「新」

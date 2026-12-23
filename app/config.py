@@ -4,7 +4,7 @@ import sys
 
 APP_NAME = '雲更新'
 APP_ID = 'yun-update'
-VERSION = '2.0.2'
+VERSION = '2.0.3'
 REPO = 'yunye88/YunUpdate'       # 自己的发布仓库，用于检查软件自身更新
 
 # 打包成 exe 后 sys.frozen=True，此时以 exe 所在目录为根；

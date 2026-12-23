@@ -72,17 +72,17 @@ def sx(v):
     return int(v * SS)
 
 
-# ---------- 4. 云（三圆 + 底座，轮廓更饱满） ----------
-d.ellipse([sx(96), sx(188), sx(220), sx(312)], fill=WHITE)    # 左
-d.ellipse([sx(162), sx(128), sx(348), sx(314)], fill=WHITE)   # 中上
-d.ellipse([sx(292), sx(188), sx(416), sx(312)], fill=WHITE)   # 右
-d.rounded_rectangle([sx(102), sx(230), sx(410), sx(304)],
+# ---------- 4. 云（三圆 + 底座，轮廓更饱满；整体上移 34 使内容居中） ----------
+d.ellipse([sx(96), sx(154), sx(220), sx(278)], fill=WHITE)    # 左
+d.ellipse([sx(162), sx(94), sx(348), sx(280)], fill=WHITE)    # 中上
+d.ellipse([sx(292), sx(154), sx(416), sx(278)], fill=WHITE)   # 右
+d.rounded_rectangle([sx(102), sx(196), sx(410), sx(270)],
                     radius=sx(37), fill=WHITE)
 
 # ---------- 5. 下箭头（加粗的杆 + 三角头，杆与三角叠接） ----------
-d.rounded_rectangle([sx(226), sx(320), sx(286), sx(392)],
+d.rounded_rectangle([sx(226), sx(286), sx(286), sx(358)],
                     radius=sx(14), fill=WHITE)
-d.polygon([(sx(192), sx(380)), (sx(320), sx(380)), (sx(256), sx(452))], fill=WHITE)
+d.polygon([(sx(192), sx(346)), (sx(320), sx(346)), (sx(256), sx(418))], fill=WHITE)
 
 # ---------- 6. 收尾：缩采样并导出 ----------
 icon = icon.resize((512, 512), Image.LANCZOS)

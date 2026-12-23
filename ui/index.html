@@ -12,15 +12,13 @@
   <aside class="sidebar">
     <div class="brand">
       <div class="brand-mark">
-        <svg viewBox="0 0 32 32" width="25" height="25" aria-hidden="true">
-          <circle cx="12" cy="12.6" r="3.6" fill="#fff"/>
-          <circle cx="16.4" cy="10.6" r="4.35" fill="#fff"/>
-          <circle cx="20.9" cy="12.6" r="3.6" fill="#fff"/>
-          <rect x="9.4" y="12.4" width="14.4" height="5.3" rx="2.65" fill="#fff"/>
-          <path d="M16 19.9v4.9" stroke="#fff" stroke-width="2.5"
-                stroke-linecap="round"/>
-          <path d="M13.3 22.2 16 25.2l2.7-3" stroke="#fff" stroke-width="2.5"
-                stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        <svg viewBox="0 0 512 512" width="27" height="27" aria-hidden="true">
+          <circle cx="158" cy="216" r="62" fill="#fff"/>
+          <circle cx="255" cy="187" r="93" fill="#fff"/>
+          <circle cx="354" cy="216" r="62" fill="#fff"/>
+          <rect x="102" y="196" width="308" height="74" rx="37" fill="#fff"/>
+          <rect x="226" y="286" width="60" height="72" rx="14" fill="#fff"/>
+          <path d="M192 346h128l-64 72z" fill="#fff"/>
         </svg>
       </div>
       <div class="brand-text">
@@ -29,33 +27,42 @@
       </div>
     </div>
     <div class="brand-meta">
-      <span>版本号 <b id="brand-ver">v2.0.2</b></span>
-      <span>作者 雲晔</span>
+      <span id="brand-ver">v2.0.3</span>
+      <span class="sep" aria-hidden="true">·</span>
+      <a class="author-link" href="https://github.com/yunye88"
+         data-url="https://github.com/yunye88"
+         title="在浏览器打开雲晔的 GitHub 主页">作者 雲晔</a>
     </div>
 
     <nav class="nav">
       <button class="nav-item active" data-view="discover">
-        <span class="ico">◈</span><span>发现开源软件</span>
+        <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.05 5.4 5.4 2.05-5.4 2.05L12 18.5l-2.05-5.4L4.55 11.05l5.4-2.05z"/></svg></span>
+        <span>发现开源软件</span>
         <em id="badge-catalog">—</em>
       </button>
       <button class="nav-item" data-view="installed">
-        <span class="ico">▣</span><span>已安装</span>
+        <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4 20 7.7v8.6L12 20.6 4 16.3V7.7z"/><path d="M4 7.7 12 12l8-4.3M12 12v8.6"/></svg></span>
+        <span>已安装</span>
         <em id="badge-installed">—</em>
       </button>
       <button class="nav-item" data-view="updates">
-        <span class="ico">↑</span><span>检查更新</span>
+        <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 12a7.4 7.4 0 0 1 12.5-5.3"/><path d="M17.4 3.8v4h-4"/><path d="M19.4 12a7.4 7.4 0 0 1-12.5 5.3"/><path d="M6.6 20.2v-4h4"/></svg></span>
+        <span>检查更新</span>
         <em id="badge-updates" class="hot">—</em>
       </button>
       <button class="nav-item" data-view="winget">
-        <span class="ico">⌘</span><span>应用升级</span>
+        <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.6V5.4"/><path d="M6.6 10.8 12 5.4l5.4 5.4"/></svg></span>
+        <span>应用升级</span>
         <em id="badge-winget" class="hot" style="display:none">0</em>
       </button>
       <button class="nav-item" data-view="drivers">
-        <span class="ico">◉</span><span>驱动更新</span>
+        <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.2" y="7.2" width="9.6" height="9.6" rx="2.2"/><path d="M10 3.4v3.8M14 3.4v3.8M10 16.8v3.8M14 16.8v3.8M3.4 10h3.8M3.4 14h3.8M16.8 10h3.8M16.8 14h3.8"/></svg></span>
+        <span>驱动更新</span>
         <em id="badge-drivers" class="hot" style="display:none">0</em>
       </button>
       <button class="nav-item" data-view="settings">
-        <span class="ico">⚙</span><span>设置</span>
+        <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h8.4M17.4 7.5H20M4 16.5h3.6M12.6 16.5H20"/><circle cx="15" cy="7.5" r="2.2"/><circle cx="10.2" cy="16.5" r="2.2"/></svg></span>
+        <span>设置</span>
         <em id="badge-self" class="hot" style="display:none">新</em>
       </button>
     </nav>
@@ -70,8 +77,10 @@
   <main class="main">
     <header class="topbar">
       <div class="search-wrap">
-        <span class="search-ico">⌕</span>
-        <input id="search" type="text" placeholder="搜索软件名、描述或标签…" autocomplete="off">
+        <span class="search-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.4 15.4 4.2 4.2"/></svg>
+        </span>
+        <input id="search" type="text" placeholder="搜索软件名、描述或标签…" autocomplete="off" aria-label="搜索软件">
       </div>
       <div class="top-actions">
         <button class="btn ghost" id="btn-refresh" title="重新抓取开源目录">刷新目录</button>
@@ -87,14 +96,14 @@
 <div id="taskbar" class="taskbar hidden">
   <div class="taskbar-head">
     <strong>任务</strong>
-    <button id="taskbar-close" class="x">×</button>
+    <button id="taskbar-close" class="x" aria-label="关闭任务面板">×</button>
   </div>
   <div id="tasklist" class="tasklist"></div>
 </div>
 <button id="taskbar-toggle" class="taskbar-toggle hidden">任务 <em id="task-count">0</em></button>
 
 <!-- 详情弹窗 -->
-<div id="modal" class="modal hidden">
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="软件详情">
   <div class="modal-card" id="modal-card"></div>
 </div>
 
