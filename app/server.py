@@ -191,7 +191,17 @@ def run_async(kind, title, fn, **extra):
     def _worker():
         try:
             result = fn(tid)
-            task_done(tid, result=result)
+            # 批量任务里部分或全部失败时，任务本身要标成失败，
+            # 否则面板会显示绿色的「完成」，看着像成功了。
+            err = None
+            if isinstance(result, dict):
+                if result.get('error'):
+                    err = str(result['error'])
+                elif result.get('fail'):
+                    okn = result.get('ok') or 0
+                    err = ('%d 项成功、%d 项失败' % (okn, result['fail'])
+                           if okn else '%d 项全部失败' % result['fail'])
+            task_done(tid, result=result, error=err)
         except Exception as e:
             traceback.print_exc()
             task_done(tid, error=f'{type(e).__name__}: {e}')

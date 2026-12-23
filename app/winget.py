@@ -204,10 +204,15 @@ def search(query, timeout=180):
 
 
 def upgrade(pkg_id, timeout=3600):
-    """升级一个已装的包。winget 自己按清单决定要不要提权。"""
-    return _run(['upgrade', '--id', pkg_id, '--exact', '--silent',
-                 '--accept-package-agreements', '--accept-source-agreements',
-                 '--disable-interactivity'], timeout)
+    """升级一个已装的包。winget 自己按清单决定要不要提权。
+
+    --include-unknown 是必须的：用 MSI/EXE 装的软件常常读不出已装版本，
+    list 会把它列成「未知」。不加这个参数，upgrade 会直接拒绝，
+    报「无法确定此包的版本号」。
+    """
+    return _run(['upgrade', '--id', pkg_id, '--exact', '--include-unknown',
+                 '--silent', '--accept-package-agreements',
+                 '--accept-source-agreements', '--disable-interactivity'], timeout)
 
 
 def install(pkg_id, timeout=3600):
@@ -228,6 +233,8 @@ def failed_hint(code, out):
         return ''
     if 'no applicable' in low or '没有可用' in low or '未找到' in low:
         return '没有找到可升级的版本'
+    if 'include-unknown' in low or '无法确定此包的版本号' in low:
+        return '读不出已装版本号，winget 不敢动它；可以先 `winget list --upgrade-available --include-unknown` 确认包 ID 再装新版覆盖'
     if '0x8a150014' in low or 'package not found' in low:
         return '这个包在源里已经不存在了'
     if '0x8a150061' in low or 'installer failed' in low:
