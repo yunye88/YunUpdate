@@ -34,7 +34,7 @@
 
 ## 下载安装
 
-到 [Releases](../../releases) 下载最新的 `雲更新-x.x.x-安装包.exe`，双击即可。
+到 [Releases](../../releases) 下载最新的 `YunUpdate-x.x.x-setup.exe`，双击即可。
 
 - 默认装到 `%LOCALAPPDATA%\Programs\雲更新`，**不弹 UAC**
 - 自动创建桌面快捷方式和开始菜单项
