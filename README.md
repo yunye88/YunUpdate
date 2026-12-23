@@ -34,6 +34,10 @@
 
 ![检查更新](screenshots/update.png)
 
+**浅色外观** —— 跟随 Windows 深浅色设置自动切换，没有单独的开关
+
+![浅色外观](screenshots/light.png)
+
 **应用升级** —— winget 里所有可升级的常规应用，当前版本 → 可用版本一目了然
 
 ![应用升级](screenshots/winget.png)
