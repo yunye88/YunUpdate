@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import catalog as catalog_mod
-from . import config, github, installed as installed_mod, updater
+from . import config, drivers, github, installed as installed_mod, updater, winget
 
 TASKS = {}
 _TASK_LOCK = threading.Lock()
@@ -444,7 +444,8 @@ class Handler(BaseHTTPRequestHandler):
                 'catalog': {'count': len(items), 'updated': at},
                 'installed': len(data['unmatched']) + len(matched),
                 'open_source': len(matched),
-                'unigetui': os.path.exists(config.UNIGETUI),
+                'winget': winget.available(),
+                'winget_version': winget.version(),
             })
 
         if path == '/api/catalog':
@@ -572,37 +573,146 @@ class Handler(BaseHTTPRequestHandler):
                                'task': run_async('check', '检查全部更新',
                                                  check_updates)})
 
+        # ---------- 常规应用：直接驱动 winget（v2.0 起不依赖 UniGetUI） ----------
+
+        if path == '/api/winget/status':
+            return self._json({'ok': True,
+                               'available': winget.available(),
+                               'version': winget.version()})
+
+        if path == '/api/winget/cached':
+            # 只读上一次扫描的落盘结果，进页面时先点亮列表，不触发新查询
+            fp = os.path.join(config.DATA, 'winget-upgradable.json')
+            try:
+                with open(fp, 'r', encoding='utf-8') as f:
+                    return self._json(dict(json.load(f), ok=True))
+            except Exception:
+                return self._json({'ok': True, 'items': [], 'checked': 0})
+
+        if path == '/api/winget/upgradable':
+            def _up(tid):
+                task_log(tid, '正在向 winget 查询可升级的包…')
+                code, out, items = winget.list_upgradable()
+                task_log(tid, '返回码 %s，识别出 %d 个可升级' % (code, len(items)))
+                if code != 0 and not items:
+                    task_log(tid, (out or '')[-1500:])
+                if code == 0:
+                    try:
+                        fp = os.path.join(config.DATA, 'winget-upgradable.json')
+                        os.makedirs(config.DATA, exist_ok=True)
+                        with open(fp, 'w', encoding='utf-8') as f:
+                            json.dump({'items': items, 'checked': int(time.time())},
+                                      f, ensure_ascii=False)
+                    except Exception:
+                        pass
+                return {'code': code, 'count': len(items), 'items': items}
+            return self._json({'ok': True,
+                               'task': run_async('wscan', '检查常规应用更新', _up)})
+
         if path == '/api/winget/search':
             q = (body.get('q') or '').strip()
             if not q:
                 return self._err('缺少 q')
-            try:
-                return self._json({'ok': True,
-                                   'items': updater.unigetui_search(q)})
-            except Exception as e:
-                return self._err(e, 502)
+            code, out, items = winget.search(q)
+            if code != 0 and not items:
+                return self._err((out or '搜索失败')[-300:], 502)
+            return self._json({'ok': True, 'items': items})
 
-        if path == '/api/winget/upgradable':
-            def _up(tid):
-                code, out, rows = updater.unigetui_upgradable()
-                return {'code': code, 'raw': out[:4000], 'rows': rows}
+        if path == '/api/winget/upgrade':
+            ids = body.get('ids')
+            all_of_them = bool(body.get('all')) or ids is None
+
+            def _ug(tid):
+                todo = None if all_of_them else list(ids or [])
+                if todo is None:
+                    task_log(tid, '先取一遍可升级列表…')
+                    _, _, rows = winget.list_upgradable()
+                    todo = [r['id'] for r in rows]
+                if not todo:
+                    task_log(tid, '没有需要升级的包')
+                    return {'ok': 0, 'fail': 0, 'items': []}
+
+                good = bad = 0
+                detail = []
+                for n, pid in enumerate(todo, 1):
+                    task_log(tid, '[%d/%d] 升级 %s' % (n, len(todo), pid))
+                    code, out = winget.upgrade(pid)
+                    hint = winget.failed_hint(code, out)
+                    if code == 0 and not hint:
+                        good += 1
+                        task_log(tid, '    OK')
+                        detail.append({'id': pid, 'ok': True})
+                    else:
+                        bad += 1
+                        task_log(tid, '    失败：' + (hint or (out or '')[-400:]))
+                        detail.append({'id': pid, 'ok': False, 'hint': hint})
+                return {'ok': good, 'fail': bad, 'items': detail}
+
+            title = ('升级全部常规应用' if all_of_them
+                     else '升级 %d 个应用' % len(ids or []))
             return self._json({'ok': True,
-                               'task': run_async('winget', '检查常规应用更新',
-                                                 _up)})
+                               'task': run_async('wdo', title, _ug)})
 
         if path == '/api/winget/install':
-            pid = body.get('id')
-            manager = body.get('manager') or 'winget'
+            pid = (body.get('id') or '').strip()
             if not pid:
                 return self._err('缺少 id')
 
             def _inst(tid):
-                task_log(tid, f'通过 UniGetUI（{manager}）安装 {pid}')
-                code, out = updater.unigetui_install(pid, manager)
-                return {'code': code, 'output': out[-3000:]}
+                task_log(tid, '开始安装 ' + pid)
+                code, out = winget.install(pid)
+                hint = winget.failed_hint(code, out)
+                if code == 0 and not hint:
+                    task_log(tid, '安装完成')
+                    return {'code': 0, 'ok': True}
+                task_log(tid, '失败：' + (hint or (out or '')[-800:]))
+                return {'code': code, 'ok': False, 'hint': hint}
             return self._json({'ok': True,
-                               'task': run_async('winget', f'安装 {pid}',
-                                                 _inst)})
+                               'task': run_async('wdo', '安装 ' + pid, _inst)})
+
+        if path == '/api/winget/uninstall':
+            pid = (body.get('id') or '').strip()
+            if not pid:
+                return self._err('缺少 id')
+
+            def _uni(tid):
+                task_log(tid, '正在卸载 ' + pid)
+                code, out = winget.uninstall(pid)
+                hint = winget.failed_hint(code, out)
+                good = code == 0 and not hint
+                task_log(tid, '完成' if good else ('失败：' + (hint or (out or '')[-600:])))
+                return {'code': code, 'ok': good, 'hint': hint}
+            return self._json({'ok': True,
+                               'task': run_async('wdo', '卸载 ' + pid, _uni)})
+
+        # ---------- 驱动更新：走 Windows Update（需要管理员才能装） ----------
+
+        if path == '/api/drivers':
+            return self._json(dict(drivers.cached(), ok=True))
+
+        if path == '/api/drivers/check':
+            force = bool(body.get('force', True))
+
+            def _drv(tid):
+                task_log(tid, '正在向 Windows 更新查询驱动（首次约 30 秒）…')
+                data = drivers.check(force=force)
+                if data.get('ok'):
+                    task_log(tid, '找到 %d 个驱动更新' % len(data.get('items') or []))
+                else:
+                    task_log(tid, '查询失败：' + (data.get('error') or '未知原因'))
+                return data
+            return self._json({'ok': True,
+                               'task': run_async('drvscan', '检查驱动更新', _drv)})
+
+        if path == '/api/drivers/install':
+            ids = body.get('ids') or []
+            started, msg = drivers.install(ids)
+            if not started:
+                return self._err(msg)
+            return self._json({'ok': True, 'message': msg})
+
+        if path == '/api/drivers/log':
+            return self._json({'ok': True, 'log': drivers.read_log()})
 
         if path == '/api/open-url':
             """用系统默认浏览器打开链接（只放行 GitHub，避免被当成任意跳板）。"""

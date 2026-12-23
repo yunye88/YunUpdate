@@ -4,9 +4,9 @@
 
 # 雲更新 (YunUpdate)
 
-**开源软件目录浏览 + 一键检查更新 + 静默安装的 Windows 桌面工具**
+**开源目录 + 常规应用升级 + 驱动更新，一个软件全包**
 
-安装包 12.4 MB · 免 UAC 权限 · 无需常驻服务
+安装包 12.4 MB · 免 UAC 权限 · 无需常驻服务 · 用本机 winget，不装第二个工具
 
 </div>
 
@@ -14,12 +14,13 @@
 
 ## 这是什么
 
-「雲更新」把三件事揉进了一个界面：
+「雲更新」把四件事揉进了一个界面：
 
 1. **发现开源软件** —— 内置 254 款 Windows 开源软件的目录（来自 [GetFoss](https://getfoss.space)），带 GitHub 星数、许可证、语言、版本，可直接搜。
 2. **检查更新** —— 扫描你电脑上已安装的程序，自动与目录里的 GitHub 仓库匹配，再拉取最新 Release 做版本比对，告诉你哪些该升级。
-3. **装 / 卸** —— 下载安装包（走镜像加速 + SHA256 校验），调静默参数直接装；也能走 winget / [UniGetUI](https://github.com/Devolutions/UniGetUI) 通道管理普通应用。
-4. **管自己** —— 它也会检查自己有没有新版，在设置页给出提示和一键下载入口。
+3. **应用升级** —— 直接调本机 **winget**（Windows 10 1809+ / 11 自带），列出所有可升级的常规应用，逐个或一键升级；也能搜任意软件直接装、直接卸。**不用再装 UniGetUI 或别的更新工具。**
+4. **驱动更新** —— 走 Windows Update 的驱动源（和「设置 → Windows 更新 → 可选更新 → 驱动程序」同一来源），列出可用驱动更新并可安装。
+5. **管自己** —— 它也会检查自己有没有新版，在设置页给出提示和一键下载入口。
 
 底层是 Python 标准库 `http.server` + `pywebview`（复用系统 Edge WebView2），不依赖 Electron，所以安装包只有 12 MB。
 
@@ -33,9 +34,24 @@
 
 ![检查更新](screenshots/update.png)
 
+**应用升级** —— winget 里所有可升级的常规应用，当前版本 → 可用版本一目了然
+
+![应用升级](screenshots/winget.png)
+
+**驱动更新** —— Windows Update 的驱动源，装前提示要管理员权限
+
+![驱动更新](screenshots/drivers.png)
+
 **设置** —— 静默安装开关、目录刷新，以及软件自身的版本更新检查
 
 ![设置](screenshots/settings.png)
+
+## v2.0 有什么新东西
+
+- **不再需要 UniGetUI** —— 应用升级改为直接调本机 winget，装完这一个软件就够，不用再去下别的更新工具。
+- **新增「应用升级」页** —— 列出 winget 认为可升级的所有软件，显示「当前版本 → 可用版本」，可逐个升级或全部升级；顺手能搜任意软件直接装。
+- **新增「驱动更新」页** —— 走 Windows Update 的驱动源，能查能装，和系统自带的驱动更新同源。
+- **按 Windows 桌面应用的常规做法来** —— 用户级安装（`%LOCALAPPDATA%\Programs\雲更新`，装的时候不弹 UAC）、注册进「设置 → 应用」可正常卸载、桌面与开始菜单快捷方式、exe 带版本信息与发布者、卸载时清理缓存。调别人的安装也只用各自官方的静默参数（winget `--silent`、`/S`、`/VERYSILENT`），不往系统目录里塞东西。
 
 ## 安装
 
@@ -121,7 +137,9 @@ YunUpdate/
 │  ├─ catalog.py        GetFoss 目录抓取与磁盘缓存
 │  ├─ installed.py      注册表扫描 + 目录匹配打分
 │  ├─ github.py         Release 取数、安装包挑选、版本比较
-│  ├─ updater.py        下载、校验、静默安装/卸载、UniGetUI 通道
+│  ├─ winget.py         直驱 winget：可升级列表、搜索、升级/安装/卸载（表格解析）
+│  ├─ drivers.py        驱动更新：Windows Update Agent COM 查询与安装
+│  ├─ updater.py        下载、校验、静默安装/卸载
 │  ├─ server.py         本地 API + 静态资源 + 图标缓存代理
 │  └─ main.py           入口：起服务、开 WebView 窗口
 ├─ ui/                  前端（原生 HTML/CSS/JS，零框架）
@@ -160,19 +178,27 @@ YunUpdate/
 **版本比较不用字符串比**
 `1.10` 和 `1.9` 按字符串比会错。统一拆成元组逐段比较，非数字段降级处理。
 
+**为什么绕开 UniGetUI 自己调 winget**
+v1.x 是让 UniGetUI 当执行通道，用户得先装那个 200 MB 的软件，而且它一升级就可能改内部接口。v2.0 直接调 `winget.exe`：系统自带、不需要安装、命令稳定。代价是 winget **没有 JSON 输出**，只能解析人看的表格——所以 `app/winget.py` 里靠「ID 形态 + 从右往左」推断列：包 ID 必须是 `Publisher.Package` 的 ASCII 形态，版本以数字开头，`Unknown` 和 `< 3.14.7` 这类变体都单独兜了。
+
+**驱动更新为什么走 COM 而不是 winget**
+winget 不管驱动。Windows 的驱动更新只存在于 Windows Update 的目录里，所以用 `Microsoft.Update.Session` 的 COM 接口查 `IsInstalled=0 and Type='Driver'`。首次查询实测 **32 秒**（服务在启动 WUA 扫描），所以结果落盘缓存 1 小时，进页面先读缓存不重新查。安装必须管理员权限，用 `Start-Process -Verb RunAs` 提权跑独立脚本，进度写日志文件、主界面轮询日志尾部显示。
+
 ## 已知限制
 
 - 只在 **Windows 10/11 x64** 上验证过，需要系统自带 WebView2（Win11 默认有，Win10 需装 Edge WebView2 Runtime）。
-- 目录匹配靠名字 + 发布商的模糊打分，阈值 60 分。太小众的软件可能匹配不上，会在「常规应用」里显示。
-- 「常规应用」的更新能力取决于本机是否装了 winget 或 UniGetUI，没有会优雅降级。
+- 目录匹配靠名字 + 发布商的模糊打分，阈值 60 分。太小众的软件可能匹配不上。
+- **应用升级**需要本机有 winget（Win10 1809+ / Win11 一般自带，缺了会提示去装「应用安装程序」）。
+- **驱动更新**首次查询约 30 秒；安装需要管理员权限，装完可能要重启。
 - GitHub 匿名 API 每小时 60 次，频繁点「检查全部更新」可能被限流，等一小时恢复。
 
 ## 数据来源与致谢
 
 - 软件目录：[GetFoss](https://getfoss.space)
-- 包管理与更新：[UniGetUI](https://github.com/Devolutions/UniGetUI)、winget
+- 包管理与更新：winget（Windows 包管理器）、Windows Update Agent
 - GitHub 加速：[gh-proxy](https://gh-proxy.com)
 - 界面设计参考：Apple Human Interface Guidelines
+- 早期版本曾用 [UniGetUI](https://github.com/Devolutions/UniGetUI) 当执行通道，v2.0 起已改为直连 winget
 
 ## 许可
 

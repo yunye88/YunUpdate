@@ -2,7 +2,7 @@
 ; 编译：ISCC.exe installer.iss
 
 #define AppName "雲更新"
-#define AppVer "1.0.1"
+#define AppVer "2.0.0"
 #define AppExe "YunUpdate.exe"
 #define SrcDir "dist\YunUpdate"
 
@@ -12,9 +12,12 @@ AppName={#AppName}
 AppVersion={#AppVer}
 AppVerName={#AppName} {#AppVer}
 AppPublisher={#AppName}
-AppComments=开源软件目录浏览与一键更新（GetFoss 目录 + GitHub Release + UniGetUI/winget 通道）
+AppComments=开源软件目录浏览与一键更新（GetFoss 目录 + GitHub Release + winget/Windows 更新）
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
+AppPublisherURL=https://github.com/yunye88/YunUpdate
+AppSupportURL=https://github.com/yunye88/YunUpdate/issues
+AppUpdatesURL=https://github.com/yunye88/YunUpdate/releases
 DisableProgramGroupPage=yes
 UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\{#AppExe}

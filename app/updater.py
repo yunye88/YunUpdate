@@ -1,20 +1,18 @@
-"""执行层：下载、安装、卸载，以及驱动 UniGetUI 做常规应用更新。
+"""执行层：下载、安装、卸载。
 
-三条执行通道，各管一段：
+两条执行通道：
 - 开源项目（GetFoss 目录）→ 自己下载 Release 安装包再静默安装；
-- 已装了但属于其他包管理器管的软件 → 交给 UniGetUI 的 winget/msstore 通道；
+- 常规应用（winget 管的包）→ 见 app/winget.py，直接调 winget，不再经 UniGetUI；
 - 卸载 → 直接跑注册表里的卸载命令，不依赖任何第三方。
 
-静默参数不硬编码猜：优先用 UniGetUI 的 pkg-index 探测真实安装器类型，
-探测不到才退回按文件头特征判断。
+静默参数不硬编码猜：读安装包文件头认 Inno / NSIS / Squirrel，
+按类型套对应的静默参数。
 """
 import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
-import tempfile
 import urllib.request
 
 from . import config, github
@@ -143,52 +141,21 @@ def _probe_by_header(path):
     return 'nsis'
 
 
-def _probe_with_unigetui(path):
-    """让 UniGetUI 识别真实安装器类型与静默参数，最准但需要它在本机。"""
-    if not os.path.exists(config.UNIGETUI):
-        return None
-    tmp = tempfile.mkdtemp(prefix='yunprobe_')
-    try:
-        shutil.copy2(path, os.path.join(tmp, os.path.basename(path)))
-        subprocess.run([config.UNIGETUI, 'pkg-index', tmp],
-                       capture_output=True, text=True, timeout=180,
-                       encoding='utf-8', errors='ignore')
-        idx = os.path.join(tmp, 'index.json')
-        if not os.path.exists(idx):
-            return None
-        with open(idx, encoding='utf-8') as f:
-            data = json.load(f)
-        pkgs = data.get('windowsPackages') or []
-        if not pkgs:
-            return None
-        win = pkgs[0].get('windows') or {}
-        return {
-            'kind': win.get('installer') or '',
-            'install_args': win.get('installArguments') or '',
-            'name': pkgs[0].get('name') or '',
-            'publisher': win.get('publisher') or '',
-        }
-    except Exception:
-        return None
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
 def detect_installer(path):
-    """返回 {'kind','install_args'}，带磁盘缓存。"""
+    """返回 {'kind','install_args'}，带磁盘缓存。
+
+    v2.0 起不再借 UniGetUI 的 pkg-index 来判别安装器：
+    直接读文件头认 Inno / NSIS / Squirrel，对绝大多数开源软件够用，
+    也省掉一个外部依赖。
+    """
     cache = _load_probe_cache()
     key = os.path.basename(path).lower()
     if key in cache:
         return cache[key]
 
-    info = _probe_with_unigetui(path)
-    if info and info.get('kind'):
-        result = {'kind': info['kind'],
-                  'install_args': info.get('install_args') or ''}
-    else:
-        kind = _probe_by_header(path)
-        result = {'kind': kind,
-                  'install_args': ' '.join(SILENT_ARGS.get(kind, ['/S']))}
+    kind = _probe_by_header(path)
+    result = {'kind': kind,
+              'install_args': ' '.join(SILENT_ARGS.get(kind, ['/S']))}
 
     cache[key] = result
     _save_probe_cache(cache)
@@ -242,50 +209,3 @@ def uninstall(inst, silent=True, wait=False):
         p.wait()
         return p.returncode
     return p.pid
-
-
-# ---------- UniGetUI 通道 ----------
-
-def unigetui(*args, timeout=900):
-    """调用 UniGetUI CLI，返回 (returncode, 输出)。"""
-    if not os.path.exists(config.UNIGETUI):
-        raise RuntimeError('本机没有找到 UniGetUI，无法使用它的包管理器通道')
-    r = subprocess.run([config.UNIGETUI] + list(args),
-                       capture_output=True, text=True, timeout=timeout,
-                       encoding='utf-8', errors='ignore')
-    return r.returncode, ((r.stdout or '') + (r.stderr or '')).strip()
-
-
-def unigetui_search(query, manager=None):
-    """在 UniGetUI 的包管理器里搜包（winget / msstore 等）。"""
-    args = ['package', 'search', '--query', query]
-    if manager:
-        args += ['--manager', manager]
-    code, out = unigetui(*args)
-    items = []
-    for line in out.splitlines():
-        m = re.search(r'"name":\s*"([^"]+)".*?"version":\s*"([^"]*)"'
-                      r'.*?"source":\s*"([^"]*)"', line)
-        if m:
-            items.append({'name': m.group(1), 'version': m.group(2),
-                          'source': m.group(3)})
-    return items
-
-
-def unigetui_install(package_id, manager='winget', wait=True):
-    """通过 UniGetUI 安装/升级一个包（常规应用更新的主通道）。"""
-    code, out = unigetui('package', 'install', '--manager', manager,
-                         '--id', package_id, timeout=1800)
-    return code, out
-
-
-def unigetui_upgradable():
-    """列出 UniGetUI 认为可以升级的包。"""
-    code, out = unigetui('package', 'list', '--upgradable', timeout=600)
-    rows = []
-    for line in out.splitlines():
-        line = line.strip()
-        if not line or line.startswith(('{', '}', '[', ']')):
-            continue
-        rows.append(line)
-    return code, out, rows

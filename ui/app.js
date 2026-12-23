@@ -2,7 +2,7 @@
    无框架，一个状态对象 + 几个渲染函数。
    所有耗时操作都返回 task id，靠轮询 /api/tasks 拿进度。 */
 
-const VIEWS = ['discover', 'installed', 'updates', 'winget', 'settings'];
+const VIEWS = ['discover', 'installed', 'updates', 'winget', 'drivers', 'settings'];
 const _qv = new URLSearchParams(location.search).get('view') || '';
 
 const S = {
@@ -145,6 +145,13 @@ function refreshToggle() {
   el('task-count').textContent = running;
 }
 
+function setBadge(id, n) {
+  const b = el(id);
+  if (!b) return;
+  if (n > 0) { b.textContent = n; b.style.display = ''; }
+  else { b.style.display = 'none'; }
+}
+
 async function pollTasks() {
   try {
     const j = await api('/api/tasks');
@@ -197,8 +204,25 @@ function onTaskFinished(t) {
     loadStatus();
     if (S.view === 'installed') renderInstalled();
     if (S.view === 'discover') renderDiscover();
-  } else if (t.kind === 'winget') {
+  } else if (t.kind === 'winget' || t.kind === 'wscan') {
+    const r = t.result || {};
+    S.winget = { tab: 'upgradable', items: r.items || [], loaded: true, scanning: false };
+    setBadge('badge-winget', (r.items || []).length);
     if (S.view === 'winget') renderWinget();
+  } else if (t.kind === 'wdo') {
+    // 升级/安装/卸载跑完了，重扫一次，列表和角标就跟着更新
+    S.winget = null;
+    if (S.view === 'winget') renderWinget();
+  } else if (t.kind === 'drvscan') {
+    const r = t.result || {};
+    S.drivers = {
+      items: r.items || [],
+      checked: r.checked || Math.floor(Date.now() / 1000),
+      scanning: false,
+      error: r.error || '',
+    };
+    setBadge('badge-drivers', (r.items || []).length);
+    if (S.view === 'drivers') renderDrivers();
   } else if (t.kind === 'uninstall') {
     S.installed = null;
     S.updates = null;
@@ -220,6 +244,7 @@ function render() {
   if (S.view === 'installed') return renderInstalled();
   if (S.view === 'updates') return renderUpdates();
   if (S.view === 'winget') return renderWinget();
+  if (S.view === 'drivers') return renderDrivers();
   if (S.view === 'settings') return renderSettings();
 }
 
@@ -555,88 +580,278 @@ async function doUpdate(repo) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
-/* ---------- 常规应用（UniGetUI 通道） ---------- */
+/* ---------- 应用升级（直接驱动 winget，不再依赖 UniGetUI） ---------- */
 
-async function renderWinget() {
+function wingetState() {
+  if (!S.winget) S.winget = { tab: 'upgradable', items: [], loaded: false };
+  return S.winget;
+}
+
+function renderWinget() {
   const v = el('view');
-  if (!S.winget) {
-    v.innerHTML = `
-      <div class="section-head"><h2>常规应用</h2>
-        <span>通过 UniGetUI 的包管理器通道（winget）处理非开源目录里的软件</span></div>
-      <div class="filter-bar">
-        <input id="wg-q" placeholder="搜索 winget 包名，例如 7zip" style="flex:1;max-width:340px;padding:8px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:inherit;outline:none">
-        <button class="btn ghost tiny" id="wg-go">搜索</button>
-        <button class="btn primary tiny" id="wg-up">列出可升级</button>
-      </div>
-      <div id="wg-body"><div class="empty">点「列出可升级」查看 winget 认为需要更新的包</div></div>`;
-    el('wg-go').onclick = wingetSearch;
-    el('wg-up').onclick = wingetUpgradable;
-    el('wg-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') wingetSearch(); });
-    return;
-  }
+  const d = wingetState();
+
+  v.innerHTML = `
+    <div class="section-head">
+      <h2>应用升级</h2>
+      <span>直接调用本机的 winget（微软官方包管理器），不用另装工具</span>
+    </div>
+
+    <div class="filter-bar">
+      <button class="btn primary tiny" id="wg-scan">检查可升级</button>
+      <button class="btn ghost tiny" id="wg-all">全部升级</button>
+      <input id="wg-q" placeholder="搜索并安装任意应用，例如 7zip" style="flex:1;max-width:340px;padding:8px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:inherit;outline:none">
+      <button class="btn ghost tiny" id="wg-go">搜索</button>
+    </div>
+
+    <div id="wg-body"></div>`;
+
+  el('wg-scan').onclick = () => wingetScan(true);
+  el('wg-all').onclick = wingetUpgradeAll;
+  el('wg-go').onclick = wingetSearch;
+  el('wg-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') wingetSearch(); });
+
   drawWinget();
+  if (!d.loaded) {
+    d.loaded = true;
+    // 先把上次扫描的落盘结果点亮，再在后台重新查一遍
+    api('/api/winget/cached').then((j) => {
+      if (!S.winget) return;
+      const items = j.items || [];
+      if (!items.length) return;
+      S.winget.items = items;
+      S.winget.tab = 'upgradable';
+      setBadge('badge-winget', items.length);
+      if (S.view === 'winget') drawWinget();
+    }).catch(() => {});
+    wingetScan(false);
+  }
 }
 
 function drawWinget() {
   const body = el('wg-body');
-  if (!body) return renderWinget();
-  const d = S.winget;
-  if (d.kind === 'search') {
-    body.innerHTML = d.items.length
-      ? `<div class="rows">${d.items.map((x) => `
-        <div class="row">
-          <div class="row-main"><h4>${esc(x.name)}</h4>
-            <div class="sub">${esc(x.source)} · ${esc(x.version || '—')}</div></div>
-          <button class="btn ghost tiny" data-wgi="${esc(x.name)}" data-wgs="${esc(x.source)}">安装</button>
-        </div>`).join('')}</div>`
-      : '<div class="empty">没搜到，换个关键词</div>';
-    body.querySelectorAll('[data-wgi]').forEach((b) => {
-      b.addEventListener('click', () => wingetInstall(b.dataset.wgi, b.dataset.wgs));
-    });
-  } else {
-    body.innerHTML = `<pre class="raw">${esc(d.raw || '（无输出）')}</pre>`;
+  if (!body) return;
+  const d = wingetState();
+
+  if (d.scanning && !d.items.length) {
+    body.innerHTML = '<div class="empty"><span class="spin"></span> 正在向 winget 查询…</div>';
+    return;
+  }
+  if (!d.items.length) {
+    body.innerHTML = '<div class="empty">' + (d.tab === 'search'
+      ? '没搜到，换个关键词'
+      : '没有可升级的应用。') + '</div>';
+    return;
+  }
+
+  body.innerHTML = '<div class="rows">' + d.items.map((x) => {
+    if (d.tab === 'search') {
+      return `<div class="row">
+        <div class="row-main">
+          <h4>${esc(x.name)}</h4>
+          <div class="sub">${esc(x.id)} · ${esc(x.version || '—')}</div>
+        </div>
+        <button class="btn ghost tiny" data-wg-inst="${esc(x.id)}">安装</button>
+      </div>`;
+    }
+    return `<div class="row">
+      <div class="row-main">
+        <h4>${esc(x.name)}</h4>
+        <div class="sub">${esc(x.id)} · ${esc(x.current)} → <b style="color:#35a0f5">${esc(x.available)}</b></div>
+      </div>
+      <button class="btn primary tiny" data-wg-up="${esc(x.id)}">升级</button>
+    </div>`;
+  }).join('') + '</div>';
+
+  body.querySelectorAll('[data-wg-up]').forEach((b) => {
+    b.onclick = () => wingetUpgrade([b.dataset.wgUp]);
+  });
+  body.querySelectorAll('[data-wg-inst]').forEach((b) => {
+    b.onclick = () => wingetInstall(b.dataset.wgInst);
+  });
+}
+
+async function wingetScan(showTaskbar) {
+  const d = wingetState();
+  d.scanning = true;
+  d.loaded = true;
+  drawWinget();
+  if (showTaskbar) openTaskbar();
+  try {
+    await api('/api/winget/upgradable', {});
+  } catch (e) {
+    d.scanning = false;
+    drawWinget();
+    toast(e.message, 'error');
   }
 }
 
 async function wingetSearch() {
   const q = el('wg-q').value.trim();
   if (!q) return toast('请输入关键词', 'error');
-  el('wg-body').innerHTML = '<div class="empty"><span class="spin"></span> 正在通过 UniGetUI 搜索…</div>';
+  const d = wingetState();
+  d.scanning = true;
+  drawWinget();
   try {
     const j = await api('/api/winget/search', { q });
-    S.winget = { kind: 'search', items: j.items };
+    S.winget = { tab: 'search', items: j.items || [], loaded: true, scanning: false };
     drawWinget();
   } catch (e) {
-    el('wg-body').innerHTML = `<div class="empty"><b>搜索失败</b>${esc(e.message)}</div>`;
+    S.winget = { tab: 'search', items: [], loaded: true, scanning: false };
+    drawWinget();
+    toast(e.message, 'error');
   }
 }
 
-async function wingetUpgradable() {
+async function wingetUpgrade(ids) {
   try {
-    await api('/api/winget/upgradable', {});
+    await api('/api/winget/upgrade', { ids });
     openTaskbar();
-    let tries = 0;
-    const timer = setInterval(() => {
-      const t = Object.values(S.tasks).find((x) => x.kind === 'winget');
-      tries++;
-      if (t && t.status !== 'running') {
-        clearInterval(timer);
-        S.winget = { kind: 'raw', raw: (t.result && t.result.raw) || t.error };
-        drawWinget();
-      } else if (tries > 90) clearInterval(timer);
-    }, 1000);
+    toast('已开始升级 ' + ids.length + ' 个应用', 'ok');
   } catch (e) { toast(e.message, 'error'); }
 }
 
-async function wingetInstall(id, source) {
-  const manager = /winget/i.test(source || '') ? 'winget'
-    : /store/i.test(source || '') ? 'msstore' : 'winget';
-  if (!confirm(`通过 ${manager} 安装「${id}」？`)) return;
+async function wingetUpgradeAll() {
+  const d = wingetState();
+  const n = d.items.length;
+  if (!confirm('升级全部 ' + (n || '') + ' 个可升级应用？\n\n机器级安装的包会弹 UAC 提权。')) return;
   try {
-    await api('/api/winget/install', { id, manager });
+    await api('/api/winget/upgrade', { all: true });
+    openTaskbar();
+    toast('已开始全部升级', 'ok');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function wingetInstall(id) {
+  if (!confirm('安装「' + id + '」？')) return;
+  try {
+    await api('/api/winget/install', { id });
     openTaskbar();
     toast('已开始安装：' + id, 'ok');
   } catch (e) { toast(e.message, 'error'); }
+}
+
+/* ---------- 驱动更新（Windows Update） ---------- */
+
+function renderDrivers() {
+  const v = el('view');
+  if (!S.drivers) S.drivers = { items: [], checked: 0 };
+  const d = S.drivers;
+  const when = d.checked ? new Date(d.checked * 1000).toLocaleString('zh-CN') : '还没查过';
+
+  v.innerHTML = `
+    <div class="section-head">
+      <h2>驱动更新</h2>
+      <span>来源是 Windows 更新，和「设置 → Windows 更新 → 高级选项 → 可选更新 → 驱动程序」同一来源</span>
+    </div>
+
+    <div class="filter-bar">
+      <button class="btn primary tiny" id="drv-scan">检查驱动更新</button>
+      <button class="btn ghost tiny" id="drv-all">全部安装</button>
+      <span class="sub" style="align-self:center">上次检查：${esc(when)}</span>
+    </div>
+
+    <div class="empty" style="padding:10px 14px;background:var(--panel);border-radius:8px;margin-bottom:12px;text-align:left">
+      装驱动要管理员权限，点「安装」会弹 UAC。装完可能要重启才生效。首次查询约 30 秒。
+    </div>
+
+    <div id="drv-body"></div>
+    <div id="drv-log"></div>`;
+
+  el('drv-scan').onclick = driverScan;
+  el('drv-all').onclick = driverInstallAll;
+  drawDrivers();
+
+  // 没查过就先读后端缓存（只读，不触发新的 Windows 更新查询）
+  if (!d.loaded) {
+    d.loaded = true;
+    api('/api/drivers').then((j) => {
+      if (!S.drivers || S.drivers.scanning) return;
+      if (!(j.items || []).length && !j.checked) return;
+      S.drivers = { items: j.items || [], checked: j.checked || 0, loaded: true, scanning: false };
+      setBadge('badge-drivers', (j.items || []).length);
+      if (S.view === 'drivers') drawDrivers();
+    }).catch(() => {});
+  }
+}
+
+function drawDrivers() {
+  const body = el('drv-body');
+  if (!body) return;
+  const d = S.drivers || {};
+
+  if (d.scanning) {
+    body.innerHTML = '<div class="empty"><span class="spin"></span> 正在向 Windows 更新查询，首次约 30 秒…</div>';
+    return;
+  }
+  if (!d.items || !d.items.length) {
+    body.innerHTML = '<div class="empty">' + (d.checked ? '没有可用的驱动更新。' : '点「检查驱动更新」开始。') + '</div>';
+    return;
+  }
+
+  body.innerHTML = '<div class="rows">' + d.items.map((x) => `
+    <div class="row">
+      <div class="row-main">
+        <h4>${esc(x.title)}</h4>
+        <div class="sub">${esc(x.klass || '')} · ${esc(x.vendor || '')} · ${esc(x.date || '')}${x.size ? ' · ' + fmtSize(x.size) : ''}</div>
+      </div>
+      <button class="btn primary tiny" data-drv="${esc(x.id)}">安装</button>
+    </div>`).join('') + '</div>';
+
+  body.querySelectorAll('[data-drv]').forEach((b) => {
+    b.onclick = () => driverInstall([b.dataset.drv]);
+  });
+}
+
+async function driverScan() {
+  if (!S.drivers) S.drivers = { items: [], checked: 0 };
+  S.drivers.scanning = true;
+  drawDrivers();
+  openTaskbar();
+  try {
+    await api('/api/drivers/check', { force: true });
+  } catch (e) {
+    S.drivers.scanning = false;
+    drawDrivers();
+    toast(e.message, 'error');
+  }
+}
+
+async function driverInstall(ids) {
+  if (!ids || !ids.length) return;
+  if (!confirm('安装选中的 ' + ids.length + ' 个驱动？\n\n会弹 UAC 要管理员权限。')) return;
+  try {
+    const j = await api('/api/drivers/install', { ids });
+    toast(j.message || '已开始安装', 'ok');
+    startDriverLog();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function driverInstallAll() {
+  const ids = ((S.drivers && S.drivers.items) || []).map((x) => x.id);
+  if (!ids.length) return toast('没有可安装的驱动', 'error');
+  driverInstall(ids);
+}
+
+let _drvLogTimer = null;
+function startDriverLog() {
+  const box = el('drv-log');
+  if (!box) return;
+  box.innerHTML = '<div class="sub" style="margin:12px 0 6px">安装日志（在管理员窗口里执行）</div>'
+    + '<pre class="raw" id="drv-log-pre">正在等待管理员窗口…</pre>';
+  if (_drvLogTimer) clearInterval(_drvLogTimer);
+  _drvLogTimer = setInterval(async () => {
+    try {
+      const j = await api('/api/drivers/log');
+      const pre = el('drv-log-pre');
+      if (pre) pre.textContent = j.log || '（等待管理员窗口…）';
+      const log = j.log || '';
+      if (/\[OK\]/.test(log) || /\[X\]/.test(log)) {
+        clearInterval(_drvLogTimer);
+        _drvLogTimer = null;
+      }
+    } catch (e) { /* 忽略 */ }
+  }, 1500);
 }
 
 /* ---------- 设置 ---------- */
@@ -694,7 +909,7 @@ function renderSettings() {
       <div class="si">
         <h4>关于</h4>
         <p>雲更新 v${window.__APP_VERSION__ || '…'} · 目录来自 getfoss.space，
-        安装包来自各项目 GitHub Release，执行通道可复用 UniGetUI。
+        安装包来自各项目 GitHub Release；常规应用走 winget，驱动走 Windows 更新。
         本软件不托管任何安装包，也不上传你的任何数据。</p>
       </div>
     </div>`;
@@ -774,7 +989,7 @@ async function loadStatus() {
     el('foot-stat').innerHTML =
       `开源目录 <b>${j.catalog.count}</b> 款<br>` +
       `已装程序 <b>${j.installed}</b> 个（开源 <b>${j.open_source}</b>）<br>` +
-      `UniGetUI 通道 <b>${j.unigetui ? '可用' : '未检测到'}</b>`;
+      `winget <b>${j.winget ? 'v' + esc((j.winget_version || '').replace(/^v/, '')) : '未检测到'}</b>`;
     const bu = el('badge-updates');
     if (S.updates) {
       bu.textContent = S.updates.upgradable || 0;
