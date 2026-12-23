@@ -5,7 +5,8 @@ param(
   [int]$Height = 700,
   [int]$WaitMs = 7000,
   [string]$Js = '',
-  [int]$Port = 9333
+  [int]$Port = 9333,
+  [double]$Scale = 1
 )
 
 $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
@@ -55,7 +56,7 @@ function Recv-Json() {
 }
 
 Send-Json '{"id":1,"method":"Page.enable"}'
-Send-Json ('{"id":2,"method":"Emulation.setDeviceMetricsOverride","params":{"width":' + $Width + ',"height":' + $Height + ',"deviceScaleFactor":1,"mobile":false}}')
+Send-Json ('{"id":2,"method":"Emulation.setDeviceMetricsOverride","params":{"width":' + $Width + ',"height":' + $Height + ',"deviceScaleFactor":' + $Scale + ',"mobile":false}}')
 Send-Json ('{"id":3,"method":"Page.navigate","params":{"url":"' + $Url + '"}}')
 
 Start-Sleep -Milliseconds $WaitMs

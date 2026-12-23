@@ -1,10 +1,11 @@
 """生成「雲更新」应用图标：青蓝渐变圆角底 + 白色云与下箭头。
 
+v2 版式：三段渐变 + 顶部径向高光（玻璃质感），云的轮廓更饱满，箭头杆加粗。
 输出 assets/app.ico（多尺寸）与 assets/app.png（512，用于文档/商店图）。
 """
 import os
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, 'assets')
@@ -13,18 +14,28 @@ os.makedirs(ASSETS, exist_ok=True)
 SS = 4                 # 超采样倍数，先画大图再缩
 S = 512 * SS           # 画布边长（含超采样）
 
-TOP = (53, 160, 245)   # #35a0f5
-BOTTOM = (26, 96, 190) # #1a60be
+# 三段渐变：亮青 → 湖蓝 → 深青蓝
+STOPS = [
+    (0.00, (79, 201, 255)),   # #4fc9ff
+    (0.52, (34, 211, 238)),   # #22d3ee
+    (1.00, (12, 128, 176)),   # #0c80b0
+]
+
+
+def _ramp(t):
+    for i in range(len(STOPS) - 1):
+        p0, c0 = STOPS[i]
+        p1, c1 = STOPS[i + 1]
+        if p0 <= t <= p1:
+            k = (t - p0) / (p1 - p0) if p1 > p0 else 0
+            return tuple(round(c0[j] + (c1[j] - c0[j]) * k) for j in range(3))
+    return STOPS[-1][1]
+
 
 # ---------- 1. 垂直渐变底 ----------
 grad = Image.new('RGB', (1, S))
 for y in range(S):
-    t = y / (S - 1)
-    grad.putpixel((0, y), (
-        round(TOP[0] + (BOTTOM[0] - TOP[0]) * t),
-        round(TOP[1] + (BOTTOM[1] - TOP[1]) * t),
-        round(TOP[2] + (BOTTOM[2] - TOP[2]) * t),
-    ))
+    grad.putpixel((0, y), _ramp(y / (S - 1)))
 grad = grad.resize((S, S), Image.BILINEAR)
 
 # ---------- 2. 圆角遮罩 ----------
@@ -35,6 +46,23 @@ ImageDraw.Draw(mask).rounded_rectangle(
 icon = Image.new('RGBA', (S, S), (0, 0, 0, 0))
 icon.paste(grad, (0, 0), mask)
 
+# ---------- 3. 顶部径向高光（玻璃感） ----------
+GRID = 128
+hl = Image.new('L', (GRID, GRID), 0)
+hp = hl.load()
+for y in range(GRID):
+    for x in range(GRID):
+        dx = (x - GRID / 2) / (GRID / 2)
+        dy = (y - GRID * 0.22) / (GRID * 0.66)
+        r = (dx * dx + dy * dy) ** 0.5
+        v = max(0.0, 1.0 - r)
+        hp[x, y] = int(255 * (v ** 2) * 0.40)
+hl = ImageChops.multiply(hl.resize((S, S), Image.BICUBIC), mask)
+glow = Image.merge('RGBA', (Image.new('L', (S, S), 255),
+                            Image.new('L', (S, S), 255),
+                            Image.new('L', (S, S), 255), hl))
+icon = Image.alpha_composite(icon, glow)
+
 d = ImageDraw.Draw(icon)
 WHITE = (255, 255, 255, 255)
 
@@ -44,21 +72,19 @@ def sx(v):
     return int(v * SS)
 
 
-# ---------- 3. 云 ----------
-# 三个圆 + 底部圆角矩形，拼成经典云朵轮廓
-d.ellipse([sx(104), sx(196), sx(104 + 116), sx(196 + 116)], fill=WHITE)   # 左
-d.ellipse([sx(170), sx(140), sx(170 + 172), sx(140 + 172)], fill=WHITE)   # 中上
-d.ellipse([sx(292), sx(196), sx(292 + 116), sx(196 + 116)], fill=WHITE)   # 右
-d.rounded_rectangle([sx(110), sx(238), sx(400), sx(300)],
-                    radius=sx(31), fill=WHITE)
+# ---------- 4. 云（三圆 + 底座，轮廓更饱满） ----------
+d.ellipse([sx(96), sx(188), sx(220), sx(312)], fill=WHITE)    # 左
+d.ellipse([sx(162), sx(128), sx(348), sx(314)], fill=WHITE)   # 中上
+d.ellipse([sx(292), sx(188), sx(416), sx(312)], fill=WHITE)   # 右
+d.rounded_rectangle([sx(102), sx(230), sx(410), sx(304)],
+                    radius=sx(37), fill=WHITE)
 
-# ---------- 4. 下箭头 ----------
-# 竖杆 + 三角头，与云底留出 22 的间隙
-d.rounded_rectangle([sx(230), sx(324), sx(282), sx(400)],
-                    radius=sx(26), fill=WHITE)
-d.polygon([(sx(198), sx(392)), (sx(314), sx(392)), (sx(256), sx(452))], fill=WHITE)
+# ---------- 5. 下箭头（加粗的杆 + 三角头，杆与三角叠接） ----------
+d.rounded_rectangle([sx(226), sx(320), sx(286), sx(392)],
+                    radius=sx(14), fill=WHITE)
+d.polygon([(sx(192), sx(380)), (sx(320), sx(380)), (sx(256), sx(452))], fill=WHITE)
 
-# ---------- 5. 收尾：缩采样并导出 ----------
+# ---------- 6. 收尾：缩采样并导出 ----------
 icon = icon.resize((512, 512), Image.LANCZOS)
 png_path = os.path.join(ASSETS, 'app.png')
 icon.save(png_path, 'PNG')

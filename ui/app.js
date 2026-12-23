@@ -1088,6 +1088,8 @@ async function loadStatus() {
   try {
     const j = await api('/api/status');
     window.__APP_VERSION__ = j.version;
+    const bv = el('brand-ver');
+    if (bv && j.version) bv.textContent = 'v' + String(j.version).replace(/^v/, '');
     el('badge-catalog').textContent = j.catalog.count;
     el('badge-installed').textContent = j.installed;
     el('foot-stat').innerHTML =

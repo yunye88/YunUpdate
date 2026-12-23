@@ -2,7 +2,7 @@
 ; 编译：ISCC.exe installer.iss
 
 #define AppName "雲更新"
-#define AppVer "2.0.1"
+#define AppVer "2.0.2"
 #define AppExe "YunUpdate.exe"
 #define SrcDir "dist\YunUpdate"
 
